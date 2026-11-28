@@ -1,0 +1,9 @@
+name: F1 update and storage regressions
+on: [push, pull_request]
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - run: python3 tests/f1-dependency/test_hooks.py

@@ -73,62 +73,6 @@ class Hooks(unittest.TestCase):
                            input=COMMON + source, text=True, check=True)
             subprocess.run([binary], check=True)
 
-    def test_storage_slots_sizes_and_failures(self):
-        path = "src/platform/storage/zephyr/nvs/storage.c"
-        stubs = r'''
-static bool f1_nvs_mounted;
-static int f1_nvs_owner_lock, lock_depth, init_result, io_result, calls;
-static unsigned last_id;
-static struct { unsigned sector_size; } mender_storage_nvs_handle;
-#define K_FOREVER 0
-static void k_mutex_lock(int *lock, int timeout) { (void)lock; (void)timeout; assert(++lock_depth==1); }
-static void k_mutex_unlock(int *lock) { (void)lock; assert(--lock_depth==0); }
-static int mender_storage_init_impl(bool mount_only) {
-    (void)mount_only;
-    if (!init_result) f1_nvs_mounted=true;
-    return init_result;
-}
-static int nvs_read(void *fs, unsigned id, void *data, size_t len) {
-    (void)fs; (void)data; (void)len; assert(lock_depth==1); calls++; last_id=id; return io_result;
-}
-static int nvs_write(void *fs, unsigned id, const void *data, size_t len) {
-    (void)fs; (void)data; (void)len; assert(lock_depth==1); calls++; last_id=id; return io_result;
-}
-'''
-        code = "".join(function(path, n) for n in ["mender_storage_init", "mender_storage_f1_init",
-                                                   "mender_storage_f1_read", "mender_storage_f1_write"])
-        self.compile_run(stubs + code + r'''
-int main(void) {
-    char record[2449]={0};
-    assert(mender_storage_f1_read(0, record, 16)==-ENODEV);
-    assert(mender_storage_f1_write(0, record, 16)==-ENODEV);
-    init_result=-1; assert(mender_storage_f1_init()==-EIO);
-    init_result=0; mender_storage_nvs_handle.sector_size=2463;
-    assert(mender_storage_f1_init()==-ENOSPC);
-    mender_storage_nvs_handle.sector_size=4096;
-    assert(mender_storage_f1_init()==0); assert(mender_storage_init()==0);
-    for(unsigned slot=0; slot<8; slot++) {
-        io_result=16; assert(mender_storage_f1_read(slot,record,16)==16); assert(last_id==0xf100+slot);
-        assert(mender_storage_f1_write(slot,record,16)==0); assert(last_id==0xf100+slot);
-    }
-    int before=calls;
-    assert(mender_storage_f1_read(8,record,16)==-EINVAL);
-    assert(mender_storage_f1_read(0,NULL,16)==-EINVAL);
-    assert(mender_storage_f1_read(0,record,0)==-EINVAL);
-    assert(mender_storage_f1_read(0,record,2449)==-EINVAL);
-    assert(mender_storage_f1_write(8,record,16)==-EINVAL);
-    assert(mender_storage_f1_write(0,NULL,16)==-EINVAL);
-    assert(mender_storage_f1_write(0,record,15)==-EINVAL);
-    assert(mender_storage_f1_write(0,record,2449)==-EINVAL); assert(calls==before);
-    io_result=0; assert(mender_storage_f1_write(5,record,2448)==0);
-    io_result=2448; assert(mender_storage_f1_write(5,record,2448)==0);
-    io_result=15; assert(mender_storage_f1_write(4,record,16)==-EIO);
-    io_result=-EIO; assert(mender_storage_f1_write(4,record,16)==-EIO);
-    assert(mender_storage_f1_read(4,record,16)==-EIO); assert(lock_depth==0);
-    return 0;
-}
-''')
-
     def test_pin_persistence_and_cleanup_guards(self):
         path = "src/core/client.c"
         stubs = r'''

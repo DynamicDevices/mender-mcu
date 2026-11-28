@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-spec = importlib.util.spec_from_file_location('hooks', ROOT / 'tests/f1-dependency/test_hooks.py')
+spec = importlib.util.spec_from_file_location('hooks', ROOT / 'tests/application-hooks/test_hooks.py')
 hooks = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(hooks)
 source = (ROOT / 'src/core/image-ram-stage.c').read_text()

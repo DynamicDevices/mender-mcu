@@ -1,4 +1,4 @@
-name: F1 update and storage regressions
+name: Update and storage regressions
 on: [push, pull_request]
 jobs:
   native:
@@ -6,4 +6,4 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
-      - run: python3 tests/f1-dependency/test_hooks.py
+      - run: python3 tests/application-hooks/test_hooks.py

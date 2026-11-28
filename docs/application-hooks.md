@@ -1,32 +1,27 @@
 # Application storage and update-state hooks
 
-These optional hooks let an application share the existing Zephyr NVS owner
-and inspect persisted update metadata without exposing stored JSON or URLs.
-They do not authorize an update or replace the client's normal authentication.
+Assisted-by: Briar.
 
-## Storage
+## Storage owner boundary
 
-The Zephyr NVS backend exports the following application-specific ABI:
+The generic `mender/application-storage.h` interface lets trusted applications
+allocate bounded record namespaces through the existing Zephyr NVS owner.
+The dependency has no application record IDs, schemas or product slot meanings.
+Keys below 0x100 remain reserved for Mender; namespaces must not wrap and must
+provide valid write/record size bounds. Applications own collision avoidance
+with other applications, schema validation, journaling and migration.
 
-```c
-int mender_storage_f1_init(void);
-int mender_storage_f1_read(unsigned slot, void *data, size_t capacity);
-int mender_storage_f1_write(unsigned slot, const void *data, size_t length);
-```
+`mender_storage_app_init` mounts the existing owner without writing application
+records or loading update caches, and checks sector capacity for the namespace.
+Read returns the actual stored length (which may exceed supplied capacity) or
+errno; applications must validate length and record format. Write returns zero
+only for a complete or unchanged durable record. A short write is `-EIO`.
+Any write error can be uncertain and requires read-only reconciliation, not an
+automatic retry. Per-I/O locking is not a multi-record transaction or admission
+authority. No second mount, raw erase, format or recovery-policy change is added.
 
-Slots 0–5 map to NVS IDs `0xf100`–`0xf105`, separate from Mender's IDs.
-Initialization mounts the same NVS handle under an owner mutex, without loading
-the client's deployment or artifact caches. The minimum sector size is 2464
-bytes. Applications must initialize successfully before reading or writing.
-
-Reads accept capacities 1–2448 and return the NVS record length or a negative
-errno. Applications must reject lengths inconsistent with their record format.
-Writes accept lengths 16–2448, returning zero on a complete or unchanged write,
-or a negative errno. A short positive write becomes `-EIO`. Invalid arguments
-return `-EINVAL`; access before mounting returns `-ENODEV`.
-The application owns schema, CRC, journaling and readback verification; these
-hooks do not make a multi-record transaction atomic. Hardware power-loss and
-flash-endurance qualification remain separate.
+Existing product adapters must move with this source API change before dependency
+promotion. This source refactor does not promote any shared consumer pin.
 
 ## Update metadata and pinning
 
@@ -63,11 +58,10 @@ read buffer rather than returning it as valid state.
 
 ## Offline regression tests
 
-Run `python3 tests/f1-dependency/test_hooks.py` with an installed C compiler
+Run `python3 tests/application-hooks/test_hooks.py` with an installed C compiler
 supporting AddressSanitizer and UndefinedBehaviorSanitizer (override with `CC`).
 The fixtures compile actual hook function bodies from the candidate sources,
-using synthetic NVS, allocation and metadata failures. They cover slot/size
-bounds, key mapping, mount/read/write failures, short/unchanged writes, UUID and
+using synthetic NVS, allocation and metadata failures. Generic storage tests live in `tests/application-storage/run.py`. Hook tests cover UUID and
 numeric-state validation, pin consumption, persistence-error latching, cleanup
 retry state and CRC buffer ownership. No cloud, credentials or board is used.
 

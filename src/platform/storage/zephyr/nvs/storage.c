@@ -130,8 +130,8 @@ static char *cached_artifact_name = NULL;
  * @brief NVS storage handle
  */
 static struct nvs_fs mender_storage_nvs_handle;
-static bool f1_nvs_mounted;
-K_MUTEX_DEFINE(f1_nvs_owner_lock);
+static bool application_nvs_mounted;
+K_MUTEX_DEFINE(application_nvs_owner_lock);
 
 #ifdef CONFIG_MENDER_DEPLOYMENT_LOGS
 /* just some fixed magic value the FCB implementation uses to mark
@@ -309,11 +309,11 @@ mender_storage_init_impl(bool mount_only) {
     mender_storage_nvs_handle.sector_count = CONFIG_MENDER_STORAGE_NVS_SECTOR_COUNT;
 
     /* Mount NVS */
-    if (!f1_nvs_mounted && 0 != (result = nvs_mount(&mender_storage_nvs_handle))) {
+    if (!application_nvs_mounted && 0 != (result = nvs_mount(&mender_storage_nvs_handle))) {
         mender_log_error("Unable to mount NVS storage, result = %d", result);
         return MENDER_FAIL;
     }
-    f1_nvs_mounted = true;
+    application_nvs_mounted = true;
     if (mount_only) {
         return MENDER_OK;
     }
@@ -594,41 +594,14 @@ mender_storage_get_deployment_data(char **deployment_data) {
     return MENDER_OK;
 }
 
-/* F1 application records: one NVS owner, distinct from Mender IDs1..5.
+/* Application records share the existing NVS owner; allocation belongs to the caller.
  * nvs_read/write serialize internal metadata through the NVS mutex. */
 mender_err_t mender_storage_init(void)
 {
-    k_mutex_lock(&f1_nvs_owner_lock, K_FOREVER);
+    k_mutex_lock(&application_nvs_owner_lock, K_FOREVER);
     mender_err_t rc = mender_storage_init_impl(false);
-    k_mutex_unlock(&f1_nvs_owner_lock);
+    k_mutex_unlock(&application_nvs_owner_lock);
     return rc;
-}
-int mender_storage_f1_init(void)
-{
-    k_mutex_lock(&f1_nvs_owner_lock, K_FOREVER);
-    int rc = f1_nvs_mounted ? 0 : (mender_storage_init_impl(true) == MENDER_OK ? 0 : -EIO);
-    /* A maximum F1 record is2448 bytes plus NVS metadata. */
-    if (!rc && mender_storage_nvs_handle.sector_size < 2464) rc = -ENOSPC;
-    k_mutex_unlock(&f1_nvs_owner_lock);
-    return rc;
-}
-int mender_storage_f1_read(unsigned slot, void *data, size_t capacity)
-{
-    /* Slots6/7 (NVS0xf106/0xf107): controller LED settings generations. */
-    if (slot > 7 || !data || !capacity || capacity > 2448) return -EINVAL;
-    k_mutex_lock(&f1_nvs_owner_lock, K_FOREVER);
-    int rc = f1_nvs_mounted ? (int)nvs_read(&mender_storage_nvs_handle, 0xf100 + slot, data, capacity) : -ENODEV;
-    k_mutex_unlock(&f1_nvs_owner_lock);
-    return rc;
-}
-int mender_storage_f1_write(unsigned slot, const void *data, size_t length)
-{
-    if (slot > 7 || !data || length < 16 || length > 2448) return -EINVAL;
-    k_mutex_lock(&f1_nvs_owner_lock, K_FOREVER);
-    int rc = f1_nvs_mounted ? (int)nvs_write(&mender_storage_nvs_handle, 0xf100 + slot, data, length) : -ENODEV;
-    k_mutex_unlock(&f1_nvs_owner_lock);
-    /* NVS reports0 for an identical already-durable record. */
-    return rc == 0 || rc == (int)length ? 0 : (rc < 0 ? rc : -EIO);
 }
 
 mender_err_t
@@ -784,4 +757,4 @@ mender_storage_exit(void) {
     return MENDER_OK;
 }
 
-#include "f1-records.inc"
+#include "application-records.inc"

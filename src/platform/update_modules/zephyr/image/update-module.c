@@ -138,6 +138,11 @@ mender_flash_close(struct flash_img_context *handle) {
 
     /* Staged path: one-pass write after download completes. */
     if (mender_image_ram_stage_active(&ram_stage)) {
+        if (ram_stage.length != ram_stage.capacity) {
+            mender_log_error("Incomplete staged image");
+            mender_image_ram_stage_reset(&ram_stage);
+            return MENDER_FAIL;
+        }
         mender_log_info("Writing %u staged bytes to flash", (unsigned)ram_stage.length);
         result = flash_img_buffered_write(handle, ram_stage.buf, ram_stage.length, true);
         mender_image_ram_stage_reset(&ram_stage);

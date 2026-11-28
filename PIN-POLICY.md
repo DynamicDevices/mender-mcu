@@ -13,15 +13,29 @@ divergent local copies of the client.
 |-------|--------|
 | Remote | `https://github.com/DynamicDevices/mender-mcu` |
 | Branch (development) | `feature/zephyr-ram-stage-on-main` |
-| **West `revision`** | **`64c10faad9d9150fd85202914c79c7d4c067dcd2`** (full 40-char SHA) |
-| Short | `64c10fa` — *do not* use abbreviated SHAs in west manifests (CI `west update -o=--depth=1` cannot resolve them) |
+| **West `revision`** | **`c121219d704fc159f37c9da1fc946aba0379454a`** (full 40-char SHA) |
+| Short | `c121219` — *do not* use abbreviated SHAs in west manifests (CI `west update -o=--depth=1` cannot resolve them) |
 | **Machine pin** | [`DD_PIN`](./DD_PIN) (one SHA, one line) — CI SoT |
-| **Immutable tag** | `dd-pin-64c10fa` → same SHA (retag on each client bump) |
+| **Immutable tag** | `dd-pin-c121219` planned; not created or activated by this draft |
 
 What this pin includes:
 
 - Upstream `mendersoftware/mender-mcu` `main` @ `55fa6a1` (Zephyr **4.4** / Mbed TLS **4.x** via #247, plus later mainline)  
 - `zephyr-image` **RAM staging** before secondary-slot write (FlexSPI XIP-safe on i.MX RT) — DD delta on this branch  
+- F1 application NVS and validated persisted update-state hooks, added on top of
+  the existing shared-client history; RAM-staging update-module source unchanged.
+- Alternating F1 controller LED settings use application slots 6/7. Existing
+  single-owner locking and record-length checks are unchanged. The only client
+  source delta from `a0c6e2d` is admitting these two additional slots.
+
+This coordinated proposal does not activate the live canonical pin merely by
+passing local candidate checks. Alex must review the shared-client and all four
+consumer candidates, satisfy applicable review/smoke gates, then merge the shared
+promotion before consumer canonical CI can pass. Consumer CI must continue to
+reject live canonical pin drift; do not substitute a PR-local pin in that gate.
+Five focused synthetic F1 sanitizer fixture groups pass; shared native_sim
+smokes and the applicable hardware matrix remain separate proof classes. See
+`docs/F1-LED-PIN-REPAIR-20261109.md` for this proposal's coordination and evidence.
 
 Predecessor pin `1dbc35b` on `feature/zephyr-4.4-mbedtls4` is **superseded** (local TLS/4.4 port replaced by upstream #247).
 
@@ -34,7 +48,8 @@ west bumps — west tracks the **client** commit in `DD_PIN`, not branch tip.
 |---------|----------|-------------|
 | F1 gateway | [`zephyr-rt1186-f1`](https://github.com/DynamicDevices/zephyr-rt1186-f1) `f1-controller/west.yml` | FRDM-IMXRT1186 |
 | Room display | [`zephyr-rt1170-room-display`](https://github.com/DynamicDevices/zephyr-rt1170-room-display) `room-display/west.yml` | MIMXRT1170-EVK |
-| E-ink / RT118x integration | [`zephyr-rt1170-eink`](https://github.com/DynamicDevices/zephyr-rt1170-eink) `mender-mcu-integration/west.yml` | RT1180-EVK / FRDM-1186 reference |
+| E-ink / RT118x integration | [`zephyr-rt1186-eink`](https://github.com/DynamicDevices/zephyr-rt1186-eink) `mender-mcu-integration/west.yml` | RT1180-EVK / FRDM-1186 reference |
+| F1 Flexi controller | [`zephyr-mcx-f1-flexi`](https://github.com/active-esl/zephyr-mcx-f1-flexi) `app/west.yml` | MCXN947 candidate; hardware proof separate |
 
 Agent skill (ops): `~/.cursor/skills/mender-hosted/` — Hosted tenant/PAT, deploy, accept.
 

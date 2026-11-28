@@ -51,7 +51,8 @@ mender_err_t mender_image_ram_stage_begin(mender_image_ram_stage_t *stage, size_
 bool mender_image_ram_stage_active(const mender_image_ram_stage_t *stage);
 
 /**
- * @brief Copy a download chunk into the staging buffer
+ * @brief Append a sequential download chunk into the staging buffer
+ * Gaps, overlaps and wrapping lengths are rejected without modifying state.
  * @return MENDER_OK, or MENDER_FAIL on overflow / inactive stage / bad args
  */
 mender_err_t mender_image_ram_stage_write(mender_image_ram_stage_t *stage, const void *data, size_t index, size_t length);

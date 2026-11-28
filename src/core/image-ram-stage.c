@@ -56,7 +56,9 @@ mender_image_ram_stage_write(mender_image_ram_stage_t *stage, const void *data, 
     if ((NULL == stage) || (NULL == stage->buf) || (NULL == data)) {
         return MENDER_FAIL;
     }
-    if (index + length > stage->capacity) {
+    /* Sequential download only: reject gaps, overlap and wrapping lengths
+     * before pointer arithmetic or exposing uninitialised bytes to flash. */
+    if ((index != stage->length) || (index > stage->capacity) || (length > stage->capacity - index)) {
         return MENDER_FAIL;
     }
     memcpy(stage->buf + index, data, length);

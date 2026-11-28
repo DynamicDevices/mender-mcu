@@ -783,3 +783,5 @@ mender_storage_exit(void) {
 
     return MENDER_OK;
 }
+
+#include "f1-records.inc"

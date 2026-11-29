@@ -19,11 +19,13 @@
  */
 
 #include <errno.h>
+#include <string.h>
 #include <zephyr/dfu/flash_img.h>
 #include <zephyr/dfu/mcuboot.h>
 #include <zephyr/storage/flash_map.h>
 
 #include "client.h"
+#include "image-ram-stage.h"
 #include "log.h"
 #include "update-module.h"
 #include "utils.h"
@@ -44,6 +46,19 @@ static struct flash_img_context *mcu_boot_flash_handle = NULL;
 
 static bool artifact_had_payload;
 
+/*
+ * RAM staging (FlexSPI XIP-safe download): accumulate the image in RAM during
+ * download, then one-pass write at close. Falls back to direct-to-flash when
+ * disabled, over the size cap, or if allocation fails.
+ */
+static mender_image_ram_stage_t ram_stage;
+
+#ifdef CONFIG_MENDER_ZEPHYR_IMAGE_RAM_STAGE_MAX_BYTES
+#define MENDER_RAM_STAGE_MAX_BYTES ((size_t)CONFIG_MENDER_ZEPHYR_IMAGE_RAM_STAGE_MAX_BYTES)
+#else
+#define MENDER_RAM_STAGE_MAX_BYTES ((size_t)0)
+#endif
+
 static mender_err_t
 mender_flash_open(const char *name, size_t size, struct flash_img_context **handle) {
     assert(NULL != name);
@@ -63,7 +78,19 @@ mender_flash_open(const char *name, size_t size, struct flash_img_context **hand
     /* Begin deployment with sequential writes */
     if (0 != (result = flash_img_init(*handle))) {
         mender_log_error("flash_img_init failed (%d)", -result);
+        FREE_AND_NULL(*handle);
         return MENDER_FAIL;
+    }
+
+    if (MENDER_OK
+        != mender_image_ram_stage_begin(&ram_stage, size, IS_ENABLED(CONFIG_MENDER_ZEPHYR_IMAGE_RAM_STAGE), MENDER_RAM_STAGE_MAX_BYTES)) {
+        FREE_AND_NULL(*handle);
+        return MENDER_FAIL;
+    }
+    if (mender_image_ram_stage_active(&ram_stage)) {
+        mender_log_info("Staging %u bytes in RAM before flashing", (unsigned)size);
+    } else if ((size > 0) && IS_ENABLED(CONFIG_MENDER_ZEPHYR_IMAGE_RAM_STAGE)) {
+        mender_log_warning("Unable to stage %u bytes in RAM; writing directly to flash", (unsigned)size);
     }
 
     return MENDER_OK;
@@ -71,17 +98,25 @@ mender_flash_open(const char *name, size_t size, struct flash_img_context **hand
 
 static mender_err_t
 mender_flash_write(struct flash_img_context *handle, const void *data, size_t index, size_t length) {
-    (void)index;
-
     int result;
 
-    /* Check flash handle */
     if (NULL == handle) {
         mender_log_error("Invalid flash handle");
         return MENDER_FAIL;
     }
 
-    /* Write data received to the update partition */
+    /* Staged path: no flash I/O during download. */
+    if (mender_image_ram_stage_active(&ram_stage)) {
+        if (MENDER_OK != mender_image_ram_stage_write(&ram_stage, data, index, length)) {
+            mender_log_error("Staged image overflow: %u > %u", (unsigned)(index + length), (unsigned)ram_stage.capacity);
+            return MENDER_FAIL;
+        }
+        return MENDER_OK;
+    }
+
+    (void)index;
+
+    /* Fallback: write data received directly to the update partition */
     if (0 != (result = flash_img_buffered_write(handle, (const uint8_t *)data, length, false))) {
         mender_log_error("flash_img_buffered_write failed (%d)", -result);
         return MENDER_FAIL;
@@ -97,10 +132,28 @@ mender_flash_close(struct flash_img_context *handle) {
     /* Check flash handle */
     if (NULL == handle) {
         mender_log_error("Invalid flash handle");
+        mender_image_ram_stage_reset(&ram_stage);
         return MENDER_FAIL;
     }
 
-    /* Flush data received to the update partition */
+    /* Staged path: one-pass write after download completes. */
+    if (mender_image_ram_stage_active(&ram_stage)) {
+        if (ram_stage.length != ram_stage.capacity) {
+            mender_log_error("Incomplete staged image");
+            mender_image_ram_stage_reset(&ram_stage);
+            return MENDER_FAIL;
+        }
+        mender_log_info("Writing %u staged bytes to flash", (unsigned)ram_stage.length);
+        result = flash_img_buffered_write(handle, ram_stage.buf, ram_stage.length, true);
+        mender_image_ram_stage_reset(&ram_stage);
+        if (0 != result) {
+            mender_log_error("flash_img_buffered_write failed (%d)", -result);
+            return MENDER_FAIL;
+        }
+        return MENDER_OK;
+    }
+
+    /* Fallback: flush data received to the update partition */
     if (0 != (result = flash_img_buffered_write(handle, NULL, 0, true))) {
         mender_log_error("flash_img_buffered_write failed (%d)", -result);
         return MENDER_FAIL;
@@ -136,6 +189,8 @@ mender_flash_set_pending_image(struct flash_img_context **handle) {
 
 static mender_err_t
 mender_flash_abort_deployment(struct flash_img_context **handle) {
+    mender_image_ram_stage_reset(&ram_stage);
+
     /* Release memory */
     FREE_AND_NULL(*handle);
 

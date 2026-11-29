@@ -61,6 +61,10 @@ typedef int mender_err_t;
 enum { MENDER_OK=0, MENDER_FAIL=-1, MENDER_NOT_FOUND=-2, MENDER_LOOP_DETECTED=-3 };
 #define mender_log_error(...) ((void)0)
 '''
+# Exercise the upstream error classification used by the merged state macro,
+# rather than maintaining a second fixture-only definition of its semantics.
+COMMON += re.search(r"(?m)^#define MENDER_IS_ERROR\([^\n]+",
+                    (ROOT / "include/mender/utils.h").read_text()).group(0) + "\n"
 
 
 class Hooks(unittest.TestCase):

@@ -360,6 +360,25 @@ mender_client_init(mender_client_config_t *config, mender_client_callbacks_t *ca
         ret = MENDER_FAIL;
         goto END;
     }
+
+#ifndef CONFIG_MENDER_SECONDARY_SERVER_HOST_DISABLE
+    if ((NULL != config->secondary_host) && (strlen(config->secondary_host) > 0)) {
+        mender_client_config.secondary_host = config->secondary_host;
+    } else {
+        mender_client_config.secondary_host = CONFIG_MENDER_SECONDARY_SERVER_HOST;
+    }
+    if ((NULL == mender_client_config.secondary_host) || (0 == strlen(mender_client_config.secondary_host))) {
+        mender_log_error("Invalid server secondary_host configuration, can't be null or empty");
+        ret = MENDER_FAIL;
+        goto END;
+    }
+    if ('/' == mender_client_config.secondary_host[strlen(mender_client_config.secondary_host) - 1]) {
+        mender_log_error("Invalid server secondary_host configuration, trailing '/' is not allowed");
+        ret = MENDER_FAIL;
+        goto END;
+    }
+#endif /* !CONFIG_MENDER_SECONDARY_SERVER_HOST_DISABLE */
+
     if ((NULL != config->tenant_token) && (strlen(config->tenant_token) > 0)) {
         mender_client_config.tenant_token = config->tenant_token;
     } else {
@@ -420,8 +439,11 @@ mender_client_init(mender_client_config_t *config, mender_client_callbacks_t *ca
         goto END;
     }
     mender_api_config_t mender_api_config = {
-        .device_type  = mender_client_config.device_type,
-        .host         = mender_client_config.host,
+        .device_type = mender_client_config.device_type,
+        .host        = mender_client_config.host,
+#ifndef CONFIG_MENDER_SECONDARY_SERVER_HOST_DISABLE
+        .secondary_host = mender_client_config.secondary_host,
+#endif
         .tenant_token = mender_client_config.tenant_token,
         .device_tier  = mender_client_config.device_tier,
         .identity_cb  = callbacks->get_identity,
@@ -660,6 +682,9 @@ mender_client_work_function(void) {
                     /* Try to release network so that it gets set up again next
                        time. */
                     mender_client_network_release();
+                    /* Also make sure we re-authenticate to the server, possibly
+                       using a fallback host/URL. */
+                    mender_api_drop_authentication_data();
                 }
             } else if (!MENDER_IS_ERROR(ret)) {
                 mender_err_count_net_reset();
@@ -704,11 +729,11 @@ mender_client_initialization_work_function(void) {
         }
     }
 
-    /* Handle spontaneous reboots in  MENDER_UPDATE_STATE_INSTALL and MENDER_UPDATE_STATE_COMMIT
+    /* Handle spontaneous reboots in MENDER_UPDATE_STATE_DOWNLOAD, MENDER_UPDATE_STATE_INSTALL and MENDER_UPDATE_STATE_COMMIT
      See https://docs.mender.io/artifact-creation/state-scripts#power-loss */
     mender_update_state_t update_state;
     if (MENDER_OK == (ret = mender_deployment_data_get_state(mender_client_deployment_data, &update_state))) {
-        if ((MENDER_UPDATE_STATE_INSTALL == update_state) || (MENDER_UPDATE_STATE_COMMIT == update_state)) {
+        if ((MENDER_UPDATE_STATE_DOWNLOAD == update_state) || (MENDER_UPDATE_STATE_INSTALL == update_state) || (MENDER_UPDATE_STATE_COMMIT == update_state)) {
             mender_log_debug("Spontaneous reboot detected in state %s", update_state_str[update_state]);
             spontaneous_reboot = true;
         }
@@ -1158,11 +1183,9 @@ mender_client_update_work_function(void) {
             mender_log_debug("Resuming from state %s", update_state_str[update_state]);
 
 #ifdef CONFIG_MENDER_DEPLOYMENT_LOGS
-            if (MENDER_UPDATE_STATE_DOWNLOAD != update_state) {
-                if (MENDER_OK != mender_deployment_logs_activate()) {
-                    mender_log_error("Failed to activate deployment logs saving");
-                    /* Not a fatal issue to abort the deployment, keep going. */
-                }
+            if (MENDER_OK != mender_deployment_logs_activate()) {
+                mender_log_error("Failed to activate deployment logs saving");
+                /* Not a fatal issue to abort the deployment, keep going. */
             }
 #endif /* CONFIG_MENDER_DEPLOYMENT_LOGS */
 
@@ -1187,7 +1210,9 @@ mender_client_update_work_function(void) {
  * mender_update_module is guaranteed be not NULL since the first
  * successful transition (from the DOWNLOAD state). */
 #define NEXT_STATE                                                             \
-    if (MENDER_OK == ret) {                                                    \
+    if (!MENDER_IS_ERROR(ret)) {                                               \
+        /* state's result should always be MENDER_OK or an error */            \
+        assert(MENDER_OK == ret);                                              \
         update_state = update_state_transitions[update_state].success;         \
         assert(NULL != mender_update_module);                                  \
         mender_log_debug("Entering state %s", update_state_str[update_state]); \
@@ -1212,7 +1237,11 @@ mender_client_update_work_function(void) {
     if (spontaneous_reboot) {
         mender_log_error("Failing deployment, spontaneous reboot detected");
         spontaneous_reboot = false;
-        update_state       = update_state_transitions[update_state].failure;
+        if (MENDER_UPDATE_STATE_DOWNLOAD == update_state) {
+            /* Nothing installed, straight to CLEANUP which does not publish the failure */
+            mender_client_publish_deployment_status(deployment_id, MENDER_DEPLOYMENT_STATUS_FAILURE);
+        }
+        update_state = update_state_transitions[update_state].failure;
         mender_log_debug("Entering state %s", update_state_str[update_state]);
     }
     while (MENDER_UPDATE_STATE_END != update_state) {
@@ -1251,6 +1280,12 @@ mender_client_update_work_function(void) {
 #endif
                 /* Set deployment_id */
                 deployment_id = deployment->id;
+
+                /* Only set in memory, the deployment data is stored once the artifact
+                 * header is parsed and the update module is known */
+                if (MENDER_OK != mender_deployment_data_set_state(mender_client_deployment_data, MENDER_UPDATE_STATE_DOWNLOAD)) {
+                    mender_log_error("Failed to set deployment data state");
+                }
 
                 /* Check ret to see if the deployment is aborted */
                 ret = mender_client_publish_deployment_status(deployment->id, MENDER_DEPLOYMENT_STATUS_DOWNLOADING);
@@ -1409,21 +1444,26 @@ mender_client_update_work_function(void) {
                     }
                 }
 #endif /* CONFIG_MENDER_COMMIT_REQUIRE_AUTH */
-                if (!MENDER_IS_ERROR(ret) && (MENDER_OK != (ret = mender_commit_artifact_data()))) {
-                    mender_log_error("Unable to commit artifact data");
-                }
                 if (!MENDER_IS_ERROR(ret) && (NULL != mender_update_module->callbacks[update_state])) {
                     ret = mender_update_module->callbacks[update_state](update_state, (mender_update_state_data_t)NULL);
+                }
+                /* Store the new artifact data only once the module has
+                   committed, so that a potential rollback triggered by a
+                   failure in between has the old data. */
+                if (!MENDER_IS_ERROR(ret) && (MENDER_OK != (ret = mender_commit_artifact_data()))) {
+                    mender_log_error("Unable to commit artifact data");
                 }
 #ifndef CONFIG_MENDER_CLIENT_INVENTORY_DISABLE
                 /* If there was no reboot, we need to tell inventory to refresh
                    the persistent data (because the deployment must have changed
                    artifact name, at least) and we should trigger an inventory
-                   submission to refresh the data on the server. */
-                if (!mender_update_module->requires_reboot) {
-                    if (MENDER_OK != (ret = mender_inventory_reset_persistent())) {
+                   submission to refresh the data on the server. Inventory
+                   submission is not desired after a failed commit, so skip it
+                   then (which also keeps the error in ret). */
+                if (!MENDER_IS_ERROR(ret) && !mender_update_module->requires_reboot) {
+                    if (MENDER_OK != mender_inventory_reset_persistent()) {
                         mender_log_error("Failed to reset persistent inventory after deployment commit with no reboot");
-                    } else if (MENDER_OK != (ret = mender_inventory_execute())) {
+                    } else if (MENDER_OK != mender_inventory_execute()) {
                         mender_log_error("Failed to trigger inventory refresh after deployment commit with no reboot");
                     }
                 }
@@ -1455,6 +1495,15 @@ mender_client_update_work_function(void) {
                     ret = MENDER_FAIL;
                 } else if (NULL != mender_update_module->callbacks[update_state]) {
                     ret = mender_update_module->callbacks[update_state](update_state, (mender_update_state_data_t)NULL);
+                }
+                if ((MENDER_OK == ret) && !mender_update_module->requires_reboot) {
+                    /* skip rollback reboot, as INSTALL skips reboot */
+                    update_state = MENDER_UPDATE_STATE_FAILURE;
+                    mender_log_debug("Entering state %s", update_state_str[update_state]);
+                    if (MENDER_OK != (ret = mender_client_persist_transition(&update_state))) {
+                        goto END;
+                    }
+                    continue;
                 }
                 NEXT_STATE;
                 /* fallthrough */

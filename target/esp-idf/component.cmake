@@ -21,7 +21,15 @@ get_filename_component(MENDER_MCU_ROOT ${CMAKE_CURRENT_LIST_DIR}/../.. ABSOLUTE)
 set(CONFIG_MENDER_PLATFORM_LOG_TYPE "esp-idf")
 set(CONFIG_MENDER_PLATFORM_SCHEDULER_TYPE "freertos")
 set(CONFIG_MENDER_PLATFORM_STORAGE_TYPE "esp-idf")
-list(APPEND MENDER_ESP_IDF_COMPS nvs_flash)
+set(CONFIG_MENDER_PLATFORM_NET_TYPE "esp-idf")
+set(CONFIG_MENDER_PLATFORM_TLS_TYPE "generic/mbedtls")
+set(CONFIG_MENDER_PLATFORM_SHA_TYPE "generic/mbedtls")
+set(CONFIG_MENDER_PLATFORM_INVENTORY_TYPE "esp-idf")
+list(APPEND MENDER_ESP_IDF_COMPS
+  esp_http_client
+  mbedtls
+  nvs_flash
+)
 
 include(${MENDER_MCU_ROOT}/cmake/mender_mcu_sources.txt)
 
@@ -37,6 +45,16 @@ idf_component_register(
     # variables consumed by the definitions below.
     KCONFIG ${MENDER_MCU_ROOT}/target/esp-idf/Kconfig
 )
+
+# This requires a special treatment because the MENDER_ESP_IDF_COMPS list above
+# is constructed because Kconfig configuration is applied and thus it cannot
+# handle conditional components.
+if(CONFIG_MENDER_ESP_OTA_UPDATE_MODULE)
+  idf_component_optional_requires(PRIVATE app_update)
+endif()
+if(NOT CONFIG_MENDER_CLIENT_INVENTORY_DISABLE)
+  idf_component_optional_requires(PRIVATE esp_netif)
+endif()
 
 # The FreeRTOS platform sources use vanilla FreeRTOS includes (e.g. <FreeRTOS.h>),
 # while ESP-IDF namespaces them under freertos/. Add the kernel header directory
@@ -60,6 +78,12 @@ endif()
 if(CONFIG_MENDER_COMMIT_REQUIRE_AUTH)
     target_compile_definitions(${COMPONENT_LIB} PUBLIC CONFIG_MENDER_COMMIT_REQUIRE_AUTH)
 endif()
+if(CONFIG_MENDER_SECONDARY_SERVER_HOST_DISABLE)
+    target_compile_definitions(${COMPONENT_LIB} PUBLIC CONFIG_MENDER_SECONDARY_SERVER_HOST_DISABLE)
+endif()
+if(CONFIG_MENDER_MAX_STATE_DATA_STORE_COUNT)
+    target_compile_definitions(${COMPONENT_LIB} PUBLIC CONFIG_MENDER_MAX_STATE_DATA_STORE_COUNT=${CONFIG_MENDER_MAX_STATE_DATA_STORE_COUNT})
+endif()
 if(CONFIG_MENDER_ERRORS_THRESHOLD_NET)
     target_compile_definitions(${COMPONENT_LIB} PUBLIC CONFIG_MENDER_ERRORS_THRESHOLD_NET=${CONFIG_MENDER_ERRORS_THRESHOLD_NET})
 endif()
@@ -68,6 +92,9 @@ if(CONFIG_MENDER_ERRORS_THRESHOLD_REBOOT)
 endif()
 if(CONFIG_MENDER_SERVER_HOST)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE CONFIG_MENDER_SERVER_HOST=\"${CONFIG_MENDER_SERVER_HOST}\")
+endif()
+if(DEFINED CONFIG_MENDER_SECONDARY_SERVER_HOST)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE CONFIG_MENDER_SECONDARY_SERVER_HOST=\"${CONFIG_MENDER_SECONDARY_SERVER_HOST}\")
 endif()
 if(CONFIG_MENDER_SERVER_TENANT_TOKEN)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE CONFIG_MENDER_SERVER_TENANT_TOKEN=\"${CONFIG_MENDER_SERVER_TENANT_TOKEN}\")
@@ -106,6 +133,48 @@ if(CONFIG_MENDER_STORAGE_PARTITION_LABEL)
     # the string-quoting style used for other Kconfig strings above.
     target_compile_definitions(${COMPONENT_LIB} PRIVATE CONFIG_MENDER_STORAGE_PARTITION_LABEL=\"${CONFIG_MENDER_STORAGE_PARTITION_LABEL}\")
 endif()
-# TODO: figure out how to dynamically get the version.
-# The component manager only fetches the staged files, so no git information is available
-target_compile_definitions(${COMPONENT_LIB} PUBLIC MENDER_CLIENT_VERSION="esp-idf-demo")
+if(CONFIG_MENDER_DEPLOYMENT_LOGS)
+    target_compile_definitions(${COMPONENT_LIB} PUBLIC CONFIG_MENDER_DEPLOYMENT_LOGS)
+endif()
+if(CONFIG_MENDER_STORAGE_DEPLOYMENT_LOGS_PARTITION_LABEL)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE
+        CONFIG_MENDER_STORAGE_DEPLOYMENT_LOGS_PARTITION_LABEL=\"${CONFIG_MENDER_STORAGE_DEPLOYMENT_LOGS_PARTITION_LABEL}\")
+endif()
+
+# The deployment logs storage backend needs its own dedicated partition.
+# Catch a missing partition at build time instead of only failing at first
+# boot; the actual size (>= 2 erase sectors) is only checked at runtime,
+# against the partition's real esp_partition_t::erase_size.
+if(CONFIG_MENDER_DEPLOYMENT_LOGS AND DEFINED PARTITION_CSV_PATH AND EXISTS "${PARTITION_CSV_PATH}")
+    file(STRINGS "${PARTITION_CSV_PATH}" mender_depl_logs_partition_lines
+         REGEX "^[ \t]*${CONFIG_MENDER_STORAGE_DEPLOYMENT_LOGS_PARTITION_LABEL}[ \t]*,")
+    if(NOT mender_depl_logs_partition_lines)
+        message(FATAL_ERROR
+            "Deployment logs partition '${CONFIG_MENDER_STORAGE_DEPLOYMENT_LOGS_PARTITION_LABEL}' not found in "
+            "${PARTITION_CSV_PATH}. See MENDER_STORAGE_DEPLOYMENT_LOGS_PARTITION_LABEL in menuconfig.")
+    else()
+        message(STATUS
+            "Deployment logs partition '${CONFIG_MENDER_STORAGE_DEPLOYMENT_LOGS_PARTITION_LABEL}' found; "
+            "make sure it is sized to at least 2 erase sectors (typically 8KB).")
+    endif()
+endif()
+
+if(CONFIG_MENDER_ARTIFACT_GENERATE)
+  include(${CMAKE_CURRENT_LIST_DIR}/mender-artifact.cmake)
+endif()
+
+idf_component_get_property(MENDER_MCU_VERSION ${COMPONENT_NAME} COMPONENT_VERSION)
+if(NOT MENDER_MCU_VERSION OR MENDER_MCU_VERSION STREQUAL "*")
+    # local path dependency: exact tag, else the commit
+    git_describe(MENDER_MCU_VERSION ${MENDER_MCU_ROOT} --exact-match)
+    if(MENDER_MCU_VERSION MATCHES "NOTFOUND")
+        set(MENDER_MCU_VERSION "unknown")
+        get_git_head_revision(_refspec MENDER_MCU_VERSION ${MENDER_MCU_ROOT})
+    endif()
+endif()
+# git dependencies and get_git_head_revision() give the full commit sha
+string(LENGTH "${MENDER_MCU_VERSION}" _len)
+if(_len EQUAL 40)
+    string(SUBSTRING "${MENDER_MCU_VERSION}" 0 7 MENDER_MCU_VERSION)
+endif()
+target_compile_definitions(${COMPONENT_LIB} PRIVATE MENDER_CLIENT_VERSION="${MENDER_MCU_VERSION}")

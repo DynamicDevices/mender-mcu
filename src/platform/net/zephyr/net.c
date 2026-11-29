@@ -67,7 +67,7 @@ mender_net_get_host_port_url(const char *path, const char *config_host, char **h
     }
 
     /* Extract url path: next '/' character in the path after finding protocol must be the beginning of url */
-    char *path_url = strchr(path_no_prefix, '/');
+    const char *path_url = strchr(path_no_prefix, '/');
     if ((NULL != path_url) && (NULL != url)) {
         if (NULL == (*url = mender_utils_strdup(path_url))) {
             mender_log_error("Unable to allocate memory for URL");
@@ -76,7 +76,7 @@ mender_net_get_host_port_url(const char *path, const char *config_host, char **h
     }
 
     /* Extract host and port */
-    char *path_port = strchr(path_no_prefix, ':');
+    const char *path_port = strchr(path_no_prefix, ':');
     if ((NULL == path_port) && (NULL == path_url)) {
         *port = mender_utils_strdup(is_https ? "443" : "80");
         *host = mender_utils_strdup(path_no_prefix);
@@ -196,7 +196,13 @@ mender_net_connect(const char *host, const char *port) {
 #ifdef CONFIG_NET_SOCKETS_SOCKOPT_TLS
 
     /* Set TLS_SEC_TAG_LIST option */
-#ifdef CONFIG_MENDER_NET_CA_CERTIFICATE_TAG_SECONDARY_ENABLED
+#ifdef CONFIG_MENDER_NET_CA_CERTIFICATE_TAG_TERTIARY_ENABLED
+    sec_tag_t sec_tag[3] = {
+        CONFIG_MENDER_NET_CA_CERTIFICATE_TAG_PRIMARY,
+        CONFIG_MENDER_NET_CA_CERTIFICATE_TAG_SECONDARY,
+        CONFIG_MENDER_NET_CA_CERTIFICATE_TAG_TERTIARY,
+    };
+#elif defined(CONFIG_MENDER_NET_CA_CERTIFICATE_TAG_SECONDARY_ENABLED)
     sec_tag_t sec_tag[2] = {
         CONFIG_MENDER_NET_CA_CERTIFICATE_TAG_PRIMARY,
         CONFIG_MENDER_NET_CA_CERTIFICATE_TAG_SECONDARY,

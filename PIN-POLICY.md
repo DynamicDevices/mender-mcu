@@ -1,6 +1,7 @@
 # Common `mender-mcu` pin policy (Dynamic Devices)
 
-**Status:** In force (2026-08-04)  
+**Status:** Coordinated promotion candidate (2026-11-29); not active until reviewed/merged
+
 **Owner:** firmware lanes using Hosted Mender MCU on Zephyr 4.4  
 
 This fork (`DynamicDevices/mender-mcu`) is the **shared Mender MCU client** for
@@ -12,30 +13,34 @@ divergent local copies of the client.
 | Field | Value |
 |-------|--------|
 | Remote | `https://github.com/DynamicDevices/mender-mcu` |
-| Branch (development) | `feature/zephyr-ram-stage-on-main` |
-| **West `revision`** | **`c121219d704fc159f37c9da1fc946aba0379454a`** (full 40-char SHA) |
-| Short | `c121219` — *do not* use abbreviated SHAs in west manifests (CI `west update -o=--depth=1` cannot resolve them) |
+| Branch (development) | `main` (the previous development branch is archived/retired) |
+| **West `revision`** | **`32a1f89ae0e320396644e4c37c05cca9b21e5364`** (full 40-char SHA) |
+| Short | `32a1f89` — *do not* use abbreviated SHAs in west manifests (CI `west update -o=--depth=1` cannot resolve them) |
 | **Machine pin** | [`DD_PIN`](./DD_PIN) (one SHA, one line) — CI SoT |
-| **Immutable tag** | `dd-pin-c121219` planned; not created or activated by this draft |
+| **Immutable tag** | `dd-pin-32a1f89` planned at the exact client commit; not created or activated by this draft |
 
-What this pin includes:
-
-- Upstream `mendersoftware/mender-mcu` `main` @ `55fa6a1` (Zephyr **4.4** / Mbed TLS **4.x** via #247, plus later mainline)  
-- `zephyr-image` **RAM staging** before secondary-slot write (FlexSPI XIP-safe on i.MX RT) — DD delta on this branch  
-- F1 application NVS and validated persisted update-state hooks, added on top of
-  the existing shared-client history; RAM-staging update-module source unchanged.
-- Alternating F1 controller LED settings use application slots 6/7. Existing
-  single-owner locking and record-length checks are unchanged. The only client
-  source delta from `a0c6e2d` is admitting these two additional slots.
+This client commit consolidates the maintained fork/upstream reconciliation,
+generic application-record NVS API and persisted update-state hooks. Product
+namespaces and adapters live in consumer code, not in this shared client. F1's
+existing adapter preserves its legacy/128-key membership namespaces and old ABI;
+other consumers must pass their own applicable source/native compatibility gates.
+The client retains the reviewed RAM-staged image update path. This promotion
+does not allocate product storage, provision identities, change partition maps,
+or replace boot/update keys. The old c121219d pin remains the live reference until
+the coordinated promotion is reviewed and merged; a local candidate is not live.
 
 This coordinated proposal does not activate the live canonical pin merely by
 passing local candidate checks. Alex must review the shared-client and all four
 consumer candidates, satisfy applicable review/smoke gates, then merge the shared
 promotion before consumer canonical CI can pass. Consumer CI must continue to
 reject live canonical pin drift; do not substitute a PR-local pin in that gate.
-Five focused synthetic F1 sanitizer fixture groups pass; shared native_sim
-smokes and the applicable hardware matrix remain separate proof classes. See
-`docs/F1-LED-PIN-REPAIR-20261109.md` for this proposal's coordination and evidence.
+The canonical checker continues to reject live pin drift. Candidate-local checker
+tests must be labelled as such, not counted as consumer CI against live main.
+All four native/source smokes and required reviews/CI remain separate gates.
+No other-product hardware operation is authorised by this F1 promotion window;
+conditional hardware checks are unperformed, not passed or inferred absent.
+Historical LED-pin evidence remains in `docs/F1-LED-PIN-REPAIR-20261109.md` and is
+not validation of this newer client candidate.
 
 Predecessor pin `1dbc35b` on `feature/zephyr-4.4-mbedtls4` is **superseded** (local TLS/4.4 port replaced by upstream #247).
 
@@ -71,10 +76,10 @@ Agent skill (ops): `~/.cursor/skills/mender-hosted/` — Hosted tenant/PAT, depl
 ## How to bump
 
 ```bash
-# 1) Land + push client commits on feature/zephyr-ram-stage-on-main (or successor)
+# 1) Land + push reviewed client commits on main
 NEW=$(git rev-parse HEAD)   # full SHA of the *client* commit to pin
 
-# 2) Update DD_PIN + PIN-POLICY + all three consumer west.yml (dry-run then apply)
+# 2) Update DD_PIN + PIN-POLICY + all four consumer west.yml (dry-run then apply)
 ./scripts/bump-consumer-pins.sh "$NEW"          # preview
 ./scripts/bump-consumer-pins.sh "$NEW" --apply
 

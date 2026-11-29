@@ -12,7 +12,8 @@
 # Default consumers (under DD_ROOT):
 #   zephyr-rt1186-f1|f1-controller/west.yml
 #   zephyr-rt1170-room-display|room-display/west.yml
-#   zephyr-rt1170-eink|mender-mcu-integration/west.yml
+#   zephyr-rt1186-eink|mender-mcu-integration/west.yml
+#   zephyr-mcx-f1-flexi|app/west.yml
 #
 # Does not git commit/push — review, then commit each repo (and retag dd-pin-*).
 set -euo pipefail
@@ -34,7 +35,8 @@ DD_ROOT=${DD_ROOT:-/data_drive/dd}
 DEFAULT_CONSUMERS=(
   "zephyr-rt1186-f1|f1-controller/west.yml"
   "zephyr-rt1170-room-display|room-display/west.yml"
-  "zephyr-rt1170-eink|mender-mcu-integration/west.yml"
+  "zephyr-rt1186-eink|mender-mcu-integration/west.yml"
+  "zephyr-mcx-f1-flexi|app/west.yml"
 )
 
 CONSUMERS=()
@@ -95,9 +97,10 @@ text3, n2 = re.subn(
 if n2 != 1:
     sys.stderr.write(f"warning: PIN-POLICY Short row not updated ({n2} matches)\n")
 text4, n3 = re.subn(
-    r"(dd-pin-)[0-9a-fA-F]+",
+    r"(\|\s*\*\*Immutable tag\*\*\s*\|[^\n]*dd-pin-)[0-9a-fA-F]+",
     rf"\g<1>{short}",
     text3,
+    count=1,
 )
 open(path, "w", encoding="utf-8").write(text4)
 print(f"updated {path} (revision rows={n}, short={n2}, tag refs={n3})")

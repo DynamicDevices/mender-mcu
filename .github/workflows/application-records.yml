@@ -1,0 +1,19 @@
+name: Application records
+on:
+  push:
+    branches: ['main', 'codex/mender-product-neutral-20261128']
+  pull_request:
+    paths:
+      - 'include/mender/application-storage.h'
+      - 'src/platform/storage/zephyr/nvs/**'
+      - 'tests/application-storage/**'
+      - '.github/workflows/application-records.yml'
+permissions:
+  contents: read
+jobs:
+  namespace:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - run: python3 tests/application-storage/run.py

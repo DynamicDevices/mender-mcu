@@ -1,0 +1,9 @@
+name: Update and storage regressions
+on: [push, pull_request]
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - run: python3 tests/application-hooks/test_hooks.py

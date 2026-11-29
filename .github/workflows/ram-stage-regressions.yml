@@ -1,0 +1,10 @@
+name: RAM stage and application regressions
+on: [push, pull_request]
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - run: python3 tests/ram-stage/test_ram_stage.py
+      - run: python3 tests/application-hooks/test_hooks.py

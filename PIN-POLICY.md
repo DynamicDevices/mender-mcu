@@ -1,6 +1,6 @@
 # Common `mender-mcu` pin policy (Dynamic Devices)
 
-**Status:** Coordinated promotion candidate (2026-11-29); not active until reviewed/merged
+**Status:** F1 storage-safety promotion candidate (2026-11-30); not active until reviewed/merged
 
 **Owner:** firmware lanes using Hosted Mender MCU on Zephyr 4.4  
 
@@ -14,10 +14,10 @@ divergent local copies of the client.
 |-------|--------|
 | Remote | `https://github.com/DynamicDevices/mender-mcu` |
 | Branch (development) | `main` (the previous development branch is archived/retired) |
-| **West `revision`** | **`32a1f89ae0e320396644e4c37c05cca9b21e5364`** (full 40-char SHA) |
-| Short | `32a1f89` — *do not* use abbreviated SHAs in west manifests (CI `west update -o=--depth=1` cannot resolve them) |
+| **West `revision`** | **`7c0ada9ba1bf1b433fbb36e9489050f18539e821`** (full 40-char SHA) |
+| Short | `7c0ada9` — *do not* use abbreviated SHAs in west manifests (CI `west update -o=--depth=1` cannot resolve them) |
 | **Machine pin** | [`DD_PIN`](./DD_PIN) (one SHA, one line) — CI SoT |
-| **Immutable tag** | `dd-pin-32a1f89` planned at the exact client commit; not created or activated by this draft |
+| **Immutable tag** | `dd-pin-7c0ada9` planned at the exact client commit; not created or activated by this draft |
 
 This client commit consolidates the maintained fork/upstream reconciliation,
 generic application-record NVS API and persisted update-state hooks. Product
@@ -26,7 +26,7 @@ existing adapter preserves its legacy/128-key membership namespaces and old ABI;
 other consumers must pass their own applicable source/native compatibility gates.
 The client retains the reviewed RAM-staged image update path. This promotion
 does not allocate product storage, provision identities, change partition maps,
-or replace boot/update keys. The old c121219d pin remains the live reference until
+or replace boot/update keys. The previous32a1f89 pin remains the live reference until
 the coordinated promotion is reviewed and merged; a local candidate is not live.
 
 This coordinated proposal does not activate the live canonical pin merely by
@@ -108,6 +108,33 @@ Proof class must be named honestly. Check boxes in the bump PR / notes.
 | 3 | Room-display | `./scripts/build-native-sim.sh` (+ Mender smoke if wired) | host build green; note if OTA not yet on EVK |
 | 4 | E-ink | `./scripts/test-mender-native-sim.sh` / Phase 0b | Hosted noop path green |
 | 5 | E-ink | RT118x EVK/FRDM (when present) | Ethernet + Hosted check-in; OTA only if intended |
+
+### Development promotion exception: `7c0ada9` (30 November 2026)
+
+Alex explicitly approved promoting the existing shared-storage fix at
+`7c0ada9ba1bf1b433fbb36e9489050f18539e821` for F1, with other-product tests
+deferred and actual affected F1/shared CI still mandatory. The signed full
+replacement proposal has digest
+`03eaca3540328d15c71e4136661561fd42965d39a07727f33e4f2c84bf30c4a3`.
+It keeps the existing expiry and accepts honest local self-review only within
+the previously approved interval. This is not independent or App-published review.
+
+For this exact revision, room-display and eInk build/runtime compatibility tests
+are **deferred / not executed**, not passed. No other-product functional work or
+test execution is resumed. This exception does not extend to later revisions.
+Consumer metadata must still be coordinated, and the live canonical pin checker,
+F1/shared CI, signing and ordinary current-head/base merge checks remain required.
+Other products may regress without those deferred tests; none is qualified by
+this F1 development promotion.
+
+The storage fix adds existing-only NVS mount behavior, removes destructive FCB
+failure fallback, and rejects malformed persisted update records. The actual
+shared native regression passed against this exact source, including observed
+write/erase guards; it does not prove whole-boot or physical rig safety. Existing
+source-bound F1 parser/storage tests may be reused while unchanged. Hardware
+resource use, image verification, authenticated CAN updates, boot confirmation
+and actual rig operation remain separate acceptance checks. Hosted is disabled
+for the named development rig; native/Hosted evidence is not CAN hardware proof.
 
 ### Development promotion exception: `32a1f89` (30 November 2026)
 

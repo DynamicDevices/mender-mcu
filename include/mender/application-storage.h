@@ -13,8 +13,11 @@ struct mender_storage_app_namespace {
     unsigned key_count;
     size_t minimum_write, maximum_record;
 };
-/* Mount the existing owner only; never erase, format or create app records.
- * Namespace/geometry checks do not prove that live keys are unused.
+/* Mount the existing shared owner; never create application records here.
+ * Zephyr NVS startup can mutate/recover storage unless
+ * CONFIG_MENDER_STORAGE_NVS_MOUNT_EXISTING_ONLY is enabled. With that option,
+ * startup requiring program/erase is rejected without backing-driver mutation.
+ * Namespace/geometry checks do not prove live keys are unused or records valid.
  */
 int mender_storage_app_init(const struct mender_storage_app_namespace *);
 /* Read returns NVS's stored length, possibly greater than capacity, or errno.

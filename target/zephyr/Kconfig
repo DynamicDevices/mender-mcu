@@ -716,6 +716,17 @@ if MENDER_MCU_CLIENT
                 help
                     Number of flash sectors used by Mender for necessary non-volatile data.
 
+            config MENDER_STORAGE_NVS_MOUNT_EXISTING_ONLY
+                bool "Reject NVS startup requiring storage mutation"
+                default n
+                help
+                    Mount existing NVS using a bounded read-only flash view.
+                    Startup writes/erases fail rather than initializing blank
+                    media or recovering interrupted garbage collection. Later
+                    owner-authorized writes retain normal NVS behavior. This
+                    does not validate application records, make deployment-log
+                    FCB startup read-only or prove physical data preservation.
+
            config MENDER_STORAGE_DEPLOYMENT_LOGS_SECTORS
                 int "Number of sectors available for deployment logs"
                 default 2

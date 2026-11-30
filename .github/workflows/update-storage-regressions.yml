@@ -7,3 +7,4 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - run: python3 tests/application-hooks/test_hooks.py
+      - run: python3 tests/test_pin_promotion.py

@@ -6,14 +6,14 @@
 #   curl -fsSL …/scripts/check-consumer-pin.sh | bash -s -- f1-controller/west.yml
 #
 # Env:
-#   MENDER_MCU_PIN_BRANCH   branch hosting DD_PIN / PIN-POLICY (default: feature/zephyr-ram-stage-on-main)
+#   MENDER_MCU_PIN_BRANCH   branch hosting DD_PIN / PIN-POLICY (default: main)
 #   MENDER_MCU_DD_PIN_URL   override raw DD_PIN URL
 #   MENDER_MCU_DD_PIN_FILE  read pin from this file instead of URL
 #   MENDER_MCU_PIN_POLICY_URL  override policy URL shown on drift (optional)
 set -euo pipefail
 
 WEST_YML=${1:?usage: check-consumer-pin.sh <west.yml>}
-PIN_BRANCH=${MENDER_MCU_PIN_BRANCH:-feature/zephyr-ram-stage-on-main}
+PIN_BRANCH=${MENDER_MCU_PIN_BRANCH:-main}
 PIN_URL=${MENDER_MCU_DD_PIN_URL:-https://raw.githubusercontent.com/DynamicDevices/mender-mcu/${PIN_BRANCH}/DD_PIN}
 POLICY_URL=${MENDER_MCU_PIN_POLICY_URL:-https://github.com/DynamicDevices/mender-mcu/blob/${PIN_BRANCH}/PIN-POLICY.md}
 

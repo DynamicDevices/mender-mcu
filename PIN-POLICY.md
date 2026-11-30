@@ -36,7 +36,8 @@ promotion before consumer canonical CI can pass. Consumer CI must continue to
 reject live canonical pin drift; do not substitute a PR-local pin in that gate.
 The canonical checker continues to reject live pin drift. Candidate-local checker
 tests must be labelled as such, not counted as consumer CI against live main.
-All four native/source smokes and required reviews/CI remain separate gates.
+All applicable native/source smokes and required reviews/CI remain separate gates,
+subject only to the development-promotion exception below.
 No other-product hardware operation is authorised by this F1 promotion window;
 conditional hardware checks are unperformed, not passed or inferred absent.
 Historical LED-pin evidence remains in `docs/F1-LED-PIN-REPAIR-20261109.md` and is
@@ -107,6 +108,29 @@ Proof class must be named honestly. Check boxes in the bump PR / notes.
 | 3 | Room-display | `./scripts/build-native-sim.sh` (+ Mender smoke if wired) | host build green; note if OTA not yet on EVK |
 | 4 | E-ink | `./scripts/test-mender-native-sim.sh` / Phase 0b | Hosted noop path green |
 | 5 | E-ink | RT118x EVK/FRDM (when present) | Ethernet + Hosted check-in; OTA only if intended |
+
+### Development promotion exception: `32a1f89` (30 November 2026)
+
+Alex explicitly authorized this development promotion without the E-ink Hosted
+noop runtime test (matrix row 4). That test is **deferred / not executed**, not
+passed; it is not a prerequisite for this named promotion. This exception is
+specific to client commit `32a1f89ae0e320396644e4c37c05cca9b21e5364`, not a
+standing exemption for later pin changes. No E-ink build, test or runtime work is
+resumed by this promotion, and no E-ink runtime compatibility is claimed.
+
+The F1 native simulator completed an uncompressed, isolated lab noop deployment
+through download, install and commit; Hosted confirmed one device succeeded and
+none failed. Its original simulated flash was preserved. This is native simulator
+proof, not firmware flashing, reboot, signed-image or physical rig qualification.
+Existing room-display native build and E-ink compile-only evidence remain their
+original proof classes; neither substitutes for the deferred E-ink runtime test.
+
+Canonical `DD_PIN` checking, coordinated full-SHA consumer manifests, required
+F1/shared CI and current-head/base merge checks remain mandatory. Local self-review
+is explicitly accepted for this F1 promotion on 30 November only; label it as
+self-review, not independent review or an App-published pass. Physical flashing,
+storage preservation, credentials and security gates are unchanged. A possible
+E-ink runtime regression remains an acknowledged risk until separately tested.
 
 Do **not** claim EVK/FRDM proof from native_sim alone.
 

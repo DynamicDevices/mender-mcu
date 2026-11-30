@@ -30,6 +30,9 @@
 #include <zephyr/storage/flash_map.h>
 #include "log.h"
 #include "storage.h"
+#ifdef CONFIG_MENDER_STORAGE_NVS_MOUNT_EXISTING_ONLY
+#include "mount-existing.h"
+#endif
 
 /* Zephyr 4.4 renamed FIXED_PARTITION_* to PARTITION_*. */
 #ifndef PARTITION_DEVICE
@@ -214,7 +217,8 @@ crc_check(const unsigned char *data, const size_t data_len) {
     if (data_len > sizeof(uint32_t)) {
 
         /* Extract the CRC  */
-        uint32_t crc = *(uint32_t *)(data + data_len - sizeof(crc));
+        uint32_t crc;
+        memcpy(&crc, data + data_len - sizeof(crc), sizeof(crc));
 
         /* Compute CRC of the loaded data */
         uint32_t computed_crc = crc32_ieee(data, data_len - sizeof(crc));
@@ -308,8 +312,15 @@ mender_storage_init_impl(bool mount_only) {
     mender_storage_nvs_handle.sector_size  = (uint16_t)flash_sectors[sector_offset].fs_size;
     mender_storage_nvs_handle.sector_count = CONFIG_MENDER_STORAGE_NVS_SECTOR_COUNT;
 
-    /* Mount NVS */
-    if (!application_nvs_mounted && 0 != (result = nvs_mount(&mender_storage_nvs_handle))) {
+    /* Never publish a failed mount. Existing-only mode interposes a bounded
+     * reader during actual NVS startup; recovery writes/erases fail closed. */
+    if (!application_nvs_mounted && 0 != (result =
+#ifdef CONFIG_MENDER_STORAGE_NVS_MOUNT_EXISTING_ONLY
+        mender_nvs_mount_existing(&mender_storage_nvs_handle)
+#else
+        nvs_mount(&mender_storage_nvs_handle)
+#endif
+    )) {
         mender_log_error("Unable to mount NVS storage, result = %d", result);
         return MENDER_FAIL;
     }
@@ -333,25 +344,13 @@ mender_storage_init_impl(bool mount_only) {
     depl_logs_buffer.f_sectors     = flash_sectors + sector_offset + CONFIG_MENDER_STORAGE_NVS_SECTOR_COUNT;
 
     if (0 != (result = fcb_init(part_id, &depl_logs_buffer))) {
-        mender_log_debug("Failed to initialize deployment logs FCB, erasing the particular flash area");
-
-        if (0 != (result = flash_area_open(part_id, &fap))) {
-            mender_log_error("Unable to open the Mender storage flash area");
-            return MENDER_FAIL;
-        }
-
-        /* flatten means: Erase flash area or fill with erase-value. */
-        result = flash_area_flatten(
-            fap, depl_logs_buffer.f_sectors[0].fs_off, depl_logs_buffer.f_sectors[0].fs_size * CONFIG_MENDER_STORAGE_DEPLOYMENT_LOGS_SECTORS);
-        flash_area_close(fap);
-        if (0 != result) {
-            mender_log_error("Failed to erase the flash area for deployment logs");
-        }
-        /* Now, try again. */
-        if (0 != (result = fcb_init(part_id, &depl_logs_buffer))) {
-            mender_log_error("Unable to initialize the Flash Circular Buffer for deployment logs [%d]", -result);
-            return MENDER_FAIL;
-        }
+        /* An init error does not establish ownership of the stored bytes or
+         * permission to erase them. Preserve the area and report failure;
+         * formatting/recovery requires an explicit, separately checked path.
+         * This does not make fcb_init itself or the earlier NVS mount read-only.
+         */
+        mender_log_error("Unable to initialize deployment logs FCB [%d]; preserving storage", result);
+        return MENDER_FAIL;
     }
     mender_log_debug("Initialized deployment logs FCB at 0x%jx with %u sectors (%zu bytes available)",
                      (uintmax_t)part_offset + flash_sectors[sector_offset + CONFIG_MENDER_STORAGE_NVS_SECTOR_COUNT].fs_off,
@@ -590,6 +589,20 @@ mender_storage_get_deployment_data(char **deployment_data) {
         return MENDER_FAIL;
     }
 #endif /* CONFIG_MENDER_STORAGE_DEPLOYMENT_DATA_CRC */
+
+    /* CRC integrity does not establish string framing. Reject missing or
+     * embedded terminators before a JSON parser can read beyond this record.
+     * Exclude the CRC trailer from the JSON span when it is enabled. */
+    size_t json_length = deployment_data_length;
+#ifdef CONFIG_MENDER_STORAGE_DEPLOYMENT_DATA_CRC
+    json_length -= sizeof(uint32_t); /* crc_check already validated this bound */
+#endif
+    if (!json_length || (*deployment_data)[json_length - 1] != '\0'
+        || memchr(*deployment_data, '\0', json_length - 1) != NULL) {
+        mender_free(*deployment_data);
+        *deployment_data = NULL;
+        return MENDER_FAIL;
+    }
 
     return MENDER_OK;
 }
